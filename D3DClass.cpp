@@ -11,6 +11,7 @@ D3DClass::D3DClass()
     m_depthStencilState = 0;
     m_depthStencilView = 0;
     m_rasterState = 0;
+    m_depthDisabledStencilState = 0;
 }
 
 D3DClass::D3DClass(const D3DClass& other)
@@ -37,6 +38,7 @@ bool D3DClass::Initialize(int screenWidth, int screenHeight, bool vsync, HWND hw
     ID3D11Texture2D* backBufferPtr;
     D3D11_TEXTURE2D_DESC depthBufferDesc;
     D3D11_DEPTH_STENCIL_DESC depthStencilDesc;
+    D3D11_DEPTH_STENCIL_DESC depthDisabledStencilDesc;
     D3D11_DEPTH_STENCIL_VIEW_DESC depthStencilViewDesc;
     D3D11_RASTERIZER_DESC rasterDesc;
     float fieldOfView, screenAspect;
@@ -284,6 +286,31 @@ bool D3DClass::Initialize(int screenWidth, int screenHeight, bool vsync, HWND hw
     // 2D 렌더링용 직교 투영 행렬을 생성
     m_orthoMatrix = XMMatrixOrthographicLH((float)screenWidth, (float)screenHeight, screenNear, screenDepth);
     
+    // 2D용 두 번째 깊이 스텐실 상태. 기존 것과 다른 점은 DepthEnable = false 하나
+    ZeroMemory(&depthDisabledStencilDesc, sizeof(depthDisabledStencilDesc));
+
+    depthDisabledStencilDesc.DepthEnable = false;
+    depthDisabledStencilDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+    depthDisabledStencilDesc.DepthFunc = D3D11_COMPARISON_LESS;
+    depthDisabledStencilDesc.StencilEnable = true;
+    depthDisabledStencilDesc.StencilReadMask = 0xFF;
+    depthDisabledStencilDesc.StencilWriteMask = 0xFF;
+    depthDisabledStencilDesc.FrontFace.StencilFailOp = D3D11_STENCIL_OP_KEEP;
+    depthDisabledStencilDesc.FrontFace.StencilDepthFailOp = D3D11_STENCIL_OP_INCR;
+    depthDisabledStencilDesc.FrontFace.StencilPassOp = D3D11_STENCIL_OP_KEEP;
+    depthDisabledStencilDesc.FrontFace.StencilFunc = D3D11_COMPARISON_ALWAYS;
+    depthDisabledStencilDesc.BackFace.StencilFailOp = D3D11_STENCIL_OP_KEEP;
+    depthDisabledStencilDesc.BackFace.StencilDepthFailOp = D3D11_STENCIL_OP_DECR;
+    depthDisabledStencilDesc.BackFace.StencilPassOp = D3D11_STENCIL_OP_KEEP;
+    depthDisabledStencilDesc.BackFace.StencilFunc = D3D11_COMPARISON_ALWAYS;
+
+    // 상태 객체 생성
+    result = m_device->CreateDepthStencilState(&depthDisabledStencilDesc, &m_depthDisabledStencilState);
+    if(FAILED(result))
+    {
+        return false;
+    }
+
     return true;
 }
 
@@ -293,6 +320,12 @@ void D3DClass::Shutdown()
     if(m_swapChain)
     {
         m_swapChain->SetFullscreenState(false, NULL);
+    }
+
+    if(m_depthDisabledStencilState)
+    {
+        m_depthDisabledStencilState->Release();
+        m_depthDisabledStencilState = 0;
     }
 
     if(m_rasterState)
@@ -414,4 +447,16 @@ void D3DClass::ResetViewport()
 {
     // 뷰 포트 설정
     m_deviceContext->RSSetViewports(1, &m_viewport);
+}
+
+void D3DClass::TurnZBufferOn()
+{
+    // 원래(깊이 테스트 O) 상태로 복귀
+    m_deviceContext->OMSetDepthStencilState(m_depthStencilState, 1);
+}
+
+void D3DClass::TurnZBufferOff()
+{
+    // 깊이 테스트 X 상태로 전환 → 그린 순서대로 덮어씀
+    m_deviceContext->OMSetDepthStencilState(m_depthDisabledStencilState, 1);
 }

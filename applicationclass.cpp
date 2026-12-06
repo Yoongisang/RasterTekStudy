@@ -4,9 +4,8 @@ ApplicationClass::ApplicationClass()
 {
 	m_Direct3D = 0;
 	m_Camera = 0;
-	m_Model = 0;
-	m_LightShader = 0;
-	m_Lights = 0;
+	m_TextureShader = 0;
+	m_Bitmap = 0;
 }
 
 ApplicationClass::ApplicationClass(const ApplicationClass& other)
@@ -19,9 +18,9 @@ ApplicationClass::~ApplicationClass()
 
 bool ApplicationClass::Initialize(int screenWidth, int screenHeight, HWND hwnd)
 {
-	char modelFilename[128];
-	char textureFilename[128];
+	char bitmapFilename[128];
 	bool result;
+
 	// Direct3D 객체를 생성하고 초기화
 	m_Direct3D = new D3DClass;
 	if(!m_Direct3D)
@@ -44,83 +43,57 @@ bool ApplicationClass::Initialize(int screenWidth, int screenHeight, HWND hwnd)
 	}
 
 	// 카메라의 초기 위치를 설정.
-	m_Camera->SetPosition(0.0f, 2.0f, -12.0f);
-	// 모델 파일 이름을 설정한다.
-	strcpy_s(modelFilename, "plane.txt");
-	strcpy_s(textureFilename, "stone01.tga");
-	// 모델 객체를 생성하고 초기화.
-	m_Model = new ModelClass;
+	m_Camera->SetPosition(0.0f, 0.0f, -10.0f);
+	m_Camera->Render();   // 카메라가 안 움직이므로 한 번만 뷰 행렬 생성
+	// 텍스처 셰이더
+	m_TextureShader = new TextureShaderClass;
 
-	result = m_Model->Initialize(m_Direct3D->GetDevice(), m_Direct3D->GetDeviceContext(), modelFilename, textureFilename);
+	result = m_TextureShader->Initialize(m_Direct3D->GetDevice(), hwnd);
 	if(!result)
 	{
-		MessageBox(hwnd, L"Could not initialize the model object.", L"Error", MB_OK);
+		MessageBox(hwnd, L"Could not initialize the texture shader object.", L"Error", MB_OK);
 		return false;
 	}
-	
-	m_LightShader = new LightShaderClass;
 
-	result = m_LightShader->Initialize(m_Direct3D->GetDevice(), hwnd);
+	// 비트맵: stone01.tga를 (50, 50)에 그림
+	strcpy_s(bitmapFilename, "stone01.tga");
+
+	m_Bitmap = new BitmapClass;
+
+	result = m_Bitmap->Initialize(m_Direct3D->GetDevice(), m_Direct3D->GetDeviceContext(), screenWidth, screenHeight, bitmapFilename, 100, 75);
 	if(!result)
 	{
-		MessageBox(hwnd, L"Could not initialize the light shader object.", L"Error", MB_OK);
+		MessageBox(hwnd, L"Could not initialize the bitmap object.", L"Error", MB_OK);
 		return false;
 	}
-	
-	m_numLights = 4;
-	m_Lights = new LightClass[m_numLights];
 
-	// 평면 네 모서리 위에 배치
-	m_Lights[0].SetDiffuseColor(1.0f, 0.0f, 0.0f, 1.0f); // 빨강
-	m_Lights[0].SetPosition(-3.0f, 1.0f, 3.0f);
-
-	m_Lights[1].SetDiffuseColor(0.0f, 1.0f, 0.0f, 1.0f); // 초록
-	m_Lights[1].SetPosition(3.0f, 1.0f, 3.0f);
-
-	m_Lights[2].SetDiffuseColor(0.0f, 0.0f, 1.0f, 1.0f); // 파랑
-	m_Lights[2].SetPosition(-3.0f, 1.0f, -3.0f);
-
-	m_Lights[3].SetDiffuseColor(1.0f, 1.0f, 1.0f, 1.0f); // 흰색
-	m_Lights[3].SetPosition(3.0f, 1.0f, -3.0f);
-
-	return true;
+	return result;
 }
 
 void ApplicationClass::Shutdown()
 {
-	if (m_Lights)
+	// 생성 역순으로 해제
+	if(m_Bitmap)
 	{
-		delete [] m_Lights;
-		m_Lights = 0;
+		m_Bitmap->Shutdown();
+		delete m_Bitmap;
+		m_Bitmap = 0;
 	}
 
-	// 조명 셰이더 객체를 해제.
-	if (m_LightShader)
+	if(m_TextureShader)
 	{
-		m_LightShader->Shutdown();
-		delete m_LightShader;
-		m_LightShader = 0;
+		m_TextureShader->Shutdown();
+		delete m_TextureShader;
+		m_TextureShader = 0;
 	}
 
-
-	// 모델 객체를 해제.
-	if (m_Model)
-	{
-		m_Model->Shutdown();
-		delete m_Model;
-		m_Model = 0;
-	}
-
-	// 카메라 객체를 해제.
-	if (m_Camera)
+	if(m_Camera)
 	{
 		delete m_Camera;
 		m_Camera = 0;
 	}
 
-	
-	// 3D 객체를 해제
-	if (m_Direct3D)
+	if(m_Direct3D)
 	{
 		m_Direct3D->Shutdown();
 		delete m_Direct3D;
@@ -130,56 +103,43 @@ void ApplicationClass::Shutdown()
 
 bool ApplicationClass::Frame()
 {
-	bool result;
-	// 그래픽 장면 렌더링
-	static float rotation = 0.0f;
-	rotation -= 0.0174532925f * 0.25f;
-	if(rotation < 0.0f)
-	{
-		rotation += 360.0f;
-	}
-	result = Render(rotation);
-
-	return result; // 기존 튜토리얼에서 불필요한 코드 제거
+	return Render();
 }
 
-bool ApplicationClass::Render(float rotation)
+bool ApplicationClass::Render()
 {
-	XMMATRIX worldMatrix, viewMatrix, projectionMatrix;
-	XMFLOAT4 diffuseColor[NUM_LIGHTS], lightPosition[NUM_LIGHTS];
-	int i;
+	XMMATRIX worldMatrix, viewMatrix, orthoMatrix;
 	bool result;
-	
-	// 장면을 시작하기 위해 버퍼를 지움
-	m_Direct3D->BeginScene(0.0f, 0.0f, 0.0f, 1.0f);
-	
-	// 카메라의 위치를 바탕으로 뷰 행렬을 생성.
-	m_Camera->Render();
 
-	// 카메라와 d3d 객체에서 월드·뷰·투영 행렬을 가져옴.
+	m_Direct3D->BeginScene(0.0f, 0.0f, 0.0f, 1.0f);
+
+	// 투영 행렬 대신 직교(ortho) 행렬을 가져옴
 	m_Direct3D->GetWorldMatrix(worldMatrix);
 	m_Camera->GetViewMatrix(viewMatrix);
-	m_Direct3D->GetProjectionMatrix(projectionMatrix);
+	m_Direct3D->GetOrthoMatrix(orthoMatrix);
 
-	// 광원 객체들 -> 색/위치 배열로 모으기
-	for(i = 0; i < m_numLights; i++)
+	// ① 2D 시작: Z버퍼 끄기
+	m_Direct3D->TurnZBufferOff();
+
+	// ② 비트맵 버퍼를 파이프라인에 올림
+	result = m_Bitmap->Render(m_Direct3D->GetDeviceContext());
+	if(!result)
 	{
-		diffuseColor[i]  = m_Lights[i].GetDiffuseColor();
-		lightPosition[i] = m_Lights[i].GetPosition();
+		return false;
 	}
 
-	// 그리기를 준비하기 위해 모델의 정점·인덱스 버퍼를 그래픽 파이프라인에 올림.
-	m_Model->Render(m_Direct3D->GetDeviceContext());
-
-	// 조명 셰이더에 행렬, 텍스처, 빛 방향과 색을 전달.
-	result = m_LightShader->Render(m_Direct3D->GetDeviceContext(), m_Model->GetIndexCount(), worldMatrix, viewMatrix, projectionMatrix, m_Model->GetTexture(), diffuseColor, lightPosition);
-	if (!result)
+	// ③ ortho 행렬로 그리기
+	result = m_TextureShader->Render(m_Direct3D->GetDeviceContext(), m_Bitmap->GetIndexCount(),
+									 worldMatrix, viewMatrix, orthoMatrix, m_Bitmap->GetTexture());
+	if(!result)
 	{
-		return result;
+		return false;
 	}
 
-	// 장면을 화면에 표시
+	// ④ 2D 끝: Z버퍼 다시 켜기
+	m_Direct3D->TurnZBufferOn();
+
 	m_Direct3D->EndScene();
-	
+
 	return result;
 }
