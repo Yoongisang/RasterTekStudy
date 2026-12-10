@@ -5,7 +5,8 @@ ApplicationClass::ApplicationClass()
 	m_Direct3D = 0;
 	m_Camera = 0;
 	m_TextureShader = 0;
-	m_Bitmap = 0;
+	m_Sprite = 0;
+	m_Timer = 0;
 }
 
 ApplicationClass::ApplicationClass(const ApplicationClass& other)
@@ -18,7 +19,7 @@ ApplicationClass::~ApplicationClass()
 
 bool ApplicationClass::Initialize(int screenWidth, int screenHeight, HWND hwnd)
 {
-	char bitmapFilename[128];
+	char spriteFilename[128]; 
 	bool result;
 
 	// Direct3D 객체를 생성하고 초기화
@@ -55,29 +56,41 @@ bool ApplicationClass::Initialize(int screenWidth, int screenHeight, HWND hwnd)
 		return false;
 	}
 
-	// 비트맵: stone01.tga를 (50, 50)에 그림
-	strcpy_s(bitmapFilename, "stone01.tga");
+	// 스프라이트 데이터 파일 (평면 구조라 파일명만 사용)
+	strcpy_s(spriteFilename, "sprite_data_01.txt");
 
-	m_Bitmap = new BitmapClass;
+	m_Sprite = new SpriteClass;
 
-	result = m_Bitmap->Initialize(m_Direct3D->GetDevice(), m_Direct3D->GetDeviceContext(), screenWidth, screenHeight, bitmapFilename, 100, 75);
+	result = m_Sprite->Initialize(m_Direct3D->GetDevice(), m_Direct3D->GetDeviceContext(), screenWidth, screenHeight, spriteFilename, 50, 50);
 	if(!result)
 	{
 		MessageBox(hwnd, L"Could not initialize the bitmap object.", L"Error", MB_OK);
 		return false;
 	}
 
+	// 타이머 생성
+	m_Timer = new TimerClass;
+	result = m_Timer->Initialize();
+	if(!result)
+	{
+		return false;
+	}
 	return result;
 }
 
 void ApplicationClass::Shutdown()
 {
-	// 생성 역순으로 해제
-	if(m_Bitmap)
+	if(m_Timer)
 	{
-		m_Bitmap->Shutdown();
-		delete m_Bitmap;
-		m_Bitmap = 0;
+		delete m_Timer;
+		m_Timer = 0;
+	}
+
+	if(m_Sprite)
+	{
+		m_Sprite->Shutdown();
+		delete m_Sprite;
+		m_Sprite = 0;
 	}
 
 	if(m_TextureShader)
@@ -103,6 +116,13 @@ void ApplicationClass::Shutdown()
 
 bool ApplicationClass::Frame()
 {
+	float frameTime;
+
+	m_Timer->Frame();
+	frameTime = m_Timer->GetTime();
+
+	m_Sprite->Update(frameTime);
+
 	return Render();
 }
 
@@ -122,15 +142,15 @@ bool ApplicationClass::Render()
 	m_Direct3D->TurnZBufferOff();
 
 	// ② 비트맵 버퍼를 파이프라인에 올림
-	result = m_Bitmap->Render(m_Direct3D->GetDeviceContext());
+	result = m_Sprite->Render(m_Direct3D->GetDeviceContext());
 	if(!result)
 	{
 		return false;
 	}
 
 	// ③ ortho 행렬로 그리기
-	result = m_TextureShader->Render(m_Direct3D->GetDeviceContext(), m_Bitmap->GetIndexCount(),
-									 worldMatrix, viewMatrix, orthoMatrix, m_Bitmap->GetTexture());
+	result = m_TextureShader->Render(m_Direct3D->GetDeviceContext(), m_Sprite->GetIndexCount(),
+									 worldMatrix, viewMatrix, orthoMatrix, m_Sprite->GetTexture());
 	if(!result)
 	{
 		return false;
