@@ -41,6 +41,7 @@ bool D3DClass::Initialize(int screenWidth, int screenHeight, bool vsync, HWND hw
     D3D11_DEPTH_STENCIL_DESC depthDisabledStencilDesc;
     D3D11_DEPTH_STENCIL_VIEW_DESC depthStencilViewDesc;
     D3D11_RASTERIZER_DESC rasterDesc;
+    D3D11_BLEND_DESC blendStateDescription;
     float fieldOfView, screenAspect;
     // vsync 설정을 저장 
     m_vsync_enabled = vsync;
@@ -311,6 +312,30 @@ bool D3DClass::Initialize(int screenWidth, int screenHeight, bool vsync, HWND hw
         return false;
     }
 
+    ZeroMemory(&blendStateDescription, sizeof(D3D11_BLEND_DESC));
+
+    // 알파 블렌딩 켠 상태: 결과 = 소스색 * 1 + 대상색 * (1 - 소스알파)
+    blendStateDescription.RenderTarget[0].BlendEnable = TRUE;
+    blendStateDescription.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+    blendStateDescription.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+    blendStateDescription.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    blendStateDescription.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+    blendStateDescription.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO;
+    blendStateDescription.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    blendStateDescription.RenderTarget[0].RenderTargetWriteMask = 0x0f;
+
+    result = m_device->CreateBlendState(&blendStateDescription, &m_alphaEnableBlendingState);
+    if(FAILED(result)) return false;
+
+    // 같은 설명에서 BlendEnable만 끈 상태
+    blendStateDescription.RenderTarget[0].BlendEnable = FALSE;
+
+    result = m_device->CreateBlendState(&blendStateDescription, &m_alphaDisableBlendingState);
+    if(FAILED(result))
+    {
+        return false;
+    }
+
     return true;
 }
 
@@ -320,6 +345,18 @@ void D3DClass::Shutdown()
     if(m_swapChain)
     {
         m_swapChain->SetFullscreenState(false, NULL);
+    }
+
+    if(m_alphaEnableBlendingState)
+    {
+        m_alphaEnableBlendingState->Release();
+        m_alphaEnableBlendingState = 0;
+    }
+
+    if(m_alphaDisableBlendingState)
+    {
+        m_alphaDisableBlendingState->Release();
+        m_alphaDisableBlendingState = 0;
     }
 
     if(m_depthDisabledStencilState)
@@ -459,4 +496,18 @@ void D3DClass::TurnZBufferOff()
 {
     // 깊이 테스트 X 상태로 전환 → 그린 순서대로 덮어씀
     m_deviceContext->OMSetDepthStencilState(m_depthDisabledStencilState, 1);
+}
+
+void D3DClass::EnableAlphaBlending()
+{
+    float blendFactor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+    m_deviceContext->OMSetBlendState(m_alphaEnableBlendingState, blendFactor, 0xffffffff);
+}
+
+void D3DClass::DisableAlphaBlending()
+{
+    float blendFactor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+    m_deviceContext->OMSetBlendState(m_alphaDisableBlendingState, blendFactor, 0xffffffff);
 }

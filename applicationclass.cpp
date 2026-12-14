@@ -4,9 +4,10 @@ ApplicationClass::ApplicationClass()
 {
 	m_Direct3D = 0;
 	m_Camera = 0;
-	m_TextureShader = 0;
-	m_Sprite = 0;
-	m_Timer = 0;
+	m_FontShader = 0;
+	m_Font = 0;
+	m_TextString1 = 0;
+	m_TextString2 = 0;
 }
 
 ApplicationClass::ApplicationClass(const ApplicationClass& other)
@@ -19,7 +20,7 @@ ApplicationClass::~ApplicationClass()
 
 bool ApplicationClass::Initialize(int screenWidth, int screenHeight, HWND hwnd)
 {
-	char spriteFilename[128]; 
+	char testString1[32], testString2[32]; 
 	bool result;
 
 	// Direct3D 객체를 생성하고 초기화
@@ -42,62 +43,72 @@ bool ApplicationClass::Initialize(int screenWidth, int screenHeight, HWND hwnd)
 	{
 		return false;
 	}
-
-	// 카메라의 초기 위치를 설정.
 	m_Camera->SetPosition(0.0f, 0.0f, -10.0f);
-	m_Camera->Render();   // 카메라가 안 움직이므로 한 번만 뷰 행렬 생성
-	// 텍스처 셰이더
-	m_TextureShader = new TextureShaderClass;
-
-	result = m_TextureShader->Initialize(m_Direct3D->GetDevice(), hwnd);
+	m_Camera->Render();
+	// 폰트 셰이더 생성
+	m_FontShader = new FontShaderClass;
+	result = m_FontShader->Initialize(m_Direct3D->GetDevice(), hwnd);
 	if(!result)
 	{
-		MessageBox(hwnd, L"Could not initialize the texture shader object.", L"Error", MB_OK);
+		MessageBox(hwnd, L"Could not initialize the font shader object.", L"Error", MB_OK);
 		return false;
 	}
 
-	// 스프라이트 데이터 파일 (평면 구조라 파일명만 사용)
-	strcpy_s(spriteFilename, "sprite_data_01.txt");
-
-	m_Sprite = new SpriteClass;
-
-	result = m_Sprite->Initialize(m_Direct3D->GetDevice(), m_Direct3D->GetDeviceContext(), screenWidth, screenHeight, spriteFilename, 50, 50);
+	// 폰트 생성 (0번 = font01)
+	m_Font = new FontClass;
+	result = m_Font->Initialize(m_Direct3D->GetDevice(), m_Direct3D->GetDeviceContext(), 0);
 	if(!result)
 	{
-		MessageBox(hwnd, L"Could not initialize the bitmap object.", L"Error", MB_OK);
+		MessageBox(hwnd, L"Could not initialize the font object.", L"Error", MB_OK);
 		return false;
 	}
 
-	// 타이머 생성
-	m_Timer = new TimerClass;
-	result = m_Timer->Initialize();
-	if(!result)
-	{
-		return false;
-	}
-	return result;
+	strcpy_s(testString1, "Hello");
+	strcpy_s(testString2, "Goodbye");
+
+	// 첫 번째 문장: 최대 32글자, (10, 10), 초록색
+	m_TextString1 = new TextClass;
+	result = m_TextString1->Initialize(m_Direct3D->GetDevice(), m_Direct3D->GetDeviceContext(), screenWidth, screenHeight, 32,
+									   m_Font, testString1, 10, 10, 0.0f, 1.0f, 0.0f);
+	if(!result) return false;
+
+	// 두 번째 문장: 최대 32글자, (10, 50), 노란색
+	m_TextString2 = new TextClass;
+	result = m_TextString2->Initialize(m_Direct3D->GetDevice(), m_Direct3D->GetDeviceContext(), screenWidth, screenHeight, 32,
+									   m_Font, testString2, 10, 50, 1.0f, 1.0f, 0.0f);
+	if(!result) return false;
+
+	return true;
 }
 
 void ApplicationClass::Shutdown()
 {
-	if(m_Timer)
+	if(m_TextString2)
 	{
-		delete m_Timer;
-		m_Timer = 0;
+		m_TextString2->Shutdown();
+		delete m_TextString2;
+		m_TextString2 = 0;
 	}
 
-	if(m_Sprite)
+	if(m_TextString1)
 	{
-		m_Sprite->Shutdown();
-		delete m_Sprite;
-		m_Sprite = 0;
+		m_TextString1->Shutdown();
+		delete m_TextString1;
+		m_TextString1 = 0;
 	}
 
-	if(m_TextureShader)
+	if(m_Font)
 	{
-		m_TextureShader->Shutdown();
-		delete m_TextureShader;
-		m_TextureShader = 0;
+		m_Font->Shutdown();
+		delete m_Font;
+		m_Font = 0;
+	}
+
+	if(m_FontShader)
+	{
+		m_FontShader->Shutdown();
+		delete m_FontShader;
+		m_FontShader = 0;
 	}
 
 	if(m_Camera)
@@ -116,13 +127,6 @@ void ApplicationClass::Shutdown()
 
 bool ApplicationClass::Frame()
 {
-	float frameTime;
-
-	m_Timer->Frame();
-	frameTime = m_Timer->GetTime();
-
-	m_Sprite->Update(frameTime);
-
 	return Render();
 }
 
@@ -138,27 +142,27 @@ bool ApplicationClass::Render()
 	m_Camera->GetViewMatrix(viewMatrix);
 	m_Direct3D->GetOrthoMatrix(orthoMatrix);
 
-	// ① 2D 시작: Z버퍼 끄기
+	// Z 버퍼 끄고 알파 블렌딩 켬
 	m_Direct3D->TurnZBufferOff();
+	m_Direct3D->EnableAlphaBlending();
 
-	// ② 비트맵 버퍼를 파이프라인에 올림
-	result = m_Sprite->Render(m_Direct3D->GetDeviceContext());
-	if(!result)
-	{
-		return false;
-	}
+	// 첫 번째 문장
+	m_TextString1->Render(m_Direct3D->GetDeviceContext());
+	result = m_FontShader->Render(m_Direct3D->GetDeviceContext(), m_TextString1->GetIndexCount(), worldMatrix, viewMatrix, orthoMatrix,
+								  m_Font->GetTexture(), m_TextString1->GetPixelColor());
+	if(!result) return false;
 
-	// ③ ortho 행렬로 그리기
-	result = m_TextureShader->Render(m_Direct3D->GetDeviceContext(), m_Sprite->GetIndexCount(),
-									 worldMatrix, viewMatrix, orthoMatrix, m_Sprite->GetTexture());
-	if(!result)
-	{
-		return false;
-	}
+	// 두 번째 문장
+	m_TextString2->Render(m_Direct3D->GetDeviceContext());
+	result = m_FontShader->Render(m_Direct3D->GetDeviceContext(), m_TextString2->GetIndexCount(), worldMatrix, viewMatrix, orthoMatrix,
+								  m_Font->GetTexture(), m_TextString2->GetPixelColor());
+	if(!result) return false;
 
-	// ④ 2D 끝: Z버퍼 다시 켜기
+	// Z 버퍼 다시 켜고 알파 블렌딩 끔
 	m_Direct3D->TurnZBufferOn();
+	m_Direct3D->DisableAlphaBlending();
 
+	// 그린 화면을 출력
 	m_Direct3D->EndScene();
 
 	return result;

@@ -36,6 +36,9 @@ public:
     // Z버퍼 켜기/끄기 (2D 렌더링용)
     void TurnZBufferOn();
     void TurnZBufferOff();
+
+    void EnableAlphaBlending();
+    void DisableAlphaBlending();
 private:
     bool m_vsync_enabled;
     int m_videoCardMemory;
@@ -54,4 +57,7 @@ private:
     D3D11_VIEWPORT m_viewport;
     // 깊이 테스트를 끈 깊이 스텐실 상태 (2D용)
     ID3D11DepthStencilState* m_depthDisabledStencilState;
+
+    ID3D11BlendState* m_alphaEnableBlendingState;
+    ID3D11BlendState* m_alphaDisableBlendingState;
 };
